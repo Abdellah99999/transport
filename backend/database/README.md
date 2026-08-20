@@ -1,0 +1,2 @@
+-- Copy of migration to backend/database
+-- See database/migrations/001_init_delivery_postgres.sql for reference.

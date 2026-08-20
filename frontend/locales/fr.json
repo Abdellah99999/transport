@@ -1,0 +1,57 @@
+{
+  "app_name": "Tizla Delivery",
+  "tagline": "Livraison rapide et sécurisée au Maroc",
+  "nav": {
+    "home": "Accueil",
+    "features": "Fonctionnalités",
+    "how_it_works": "Comment ça marche",
+    "contact": "Contact",
+    "signin": "Connexion",
+    "signup": "Créer un compte",
+    "logout": "Déconnexion",
+    "dashboard": "Tableau de bord"
+  },
+  "roles": {
+    "super_admin": "Super Administrateur",
+    "admin": "Administrateur",
+    "agency": "Agent Agence",
+    "driver": "Livreur",
+    "transporter": "Transitaire",
+    "client": "Client"
+  },
+  "status": {
+    "pending": "En attente de ramassage",
+    "assigned": "Assigné au livreur",
+    "picked_up": "Ramassé",
+    "agency_a_entry": "Entrée Agence A",
+    "transit_prep": "Préparation transit",
+    "inter_agency_transit": "En transit inter-villes",
+    "agency_b_entry": "Arrivé Agence B",
+    "delivery_assigned": "Assigné distribution",
+    "delivering": "En cours de livraison",
+    "delivered": "Livré avec succès",
+    "returned": "Retourné",
+    "cancelled": "Annulé"
+  },
+  "actions": {
+    "track": "Suivre",
+    "search": "Rechercher",
+    "submit": "Valider",
+    "cancel": "Annuler",
+    "edit": "Modifier",
+    "delete": "Supprimer",
+    "print_bl": "Imprimer BL",
+    "confirm_delivery": "Confirmer livraison",
+    "report_incident": "Signaler un incident"
+  },
+  "tracking": {
+    "title": "Suivi de colis en temps réel",
+    "enter_code": "Entrez votre numéro de suivi (ex: TIZ-000021)",
+    "package_info": "Informations du colis",
+    "sender": "Expéditeur",
+    "recipient": "Destinataire",
+    "from": "Départ",
+    "to": "Destination",
+    "live_gps": "Position GPS en direct"
+  }
+}

@@ -1,0 +1,429 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserType {
+  client
+  driver
+  agency
+  transporter
+  admin
+  super_admin
+}
+
+enum OrderStatus {
+  pending
+  assigned
+  picked_up
+  agency_a_entry
+  transit_prep
+  inter_agency_transit
+  agency_b_entry
+  delivery_assigned
+  delivering
+  delivered
+  returned
+  fail
+}
+
+enum ConfirmationStatus {
+  pending_confirmation
+  awaiting_confirmation
+  to_recall
+  confirmed
+  cancelled_by_customer
+}
+
+enum PaymentMethod {
+  cash
+  prepaid
+  monthly
+}
+
+enum NotificationChannel {
+  sms
+  whatsapp
+  email
+}
+
+enum NotificationStatus {
+  queued
+  sent
+  delivered
+  failed
+}
+
+enum ReturnCategory {
+  client
+  address
+  package
+  logistics
+}
+
+enum ReturnDecision {
+  reschedule
+  return_hub
+  return_to_sender
+  refund
+}
+
+enum PayoutCycle {
+  daily_j1
+  daily_j2
+  weekly
+  monthly
+}
+
+enum SettlementStatus {
+  pending
+  processing
+  paid
+}
+
+enum AttemptResult {
+  no_answer
+  confirmed
+  rescheduled
+  refused
+  wrong_number
+}
+
+model Agency {
+  id               BigInt      @id @default(autoincrement())
+  name             String      @db.VarChar(150)
+  code             String      @unique @db.VarChar(20)
+  city             String      @db.VarChar(100)
+  wilaya           String      @db.VarChar(100)
+  address          String?     @db.Text
+  latitude         Decimal?    @db.Decimal(10, 7)
+  longitude        Decimal?    @db.Decimal(10, 7)
+  capacity         Int?
+  created_at       DateTime?   @default(now()) @db.Timestamptz
+
+  users            User[]
+  orders_origin    Order[]     @relation("AgencyA")
+  orders_dest      Order[]     @relation("AgencyB")
+  manifests_origin Manifest[]  @relation("ManifestOrigin")
+  manifests_dest   Manifest[]  @relation("ManifestDest")
+
+  @@map("agencies")
+}
+
+model User {
+  id                   BigInt            @id @default(autoincrement())
+  email                String            @unique @db.VarChar(150)
+  password_hash        String            @db.VarChar(255)
+  full_name            String?           @db.VarChar(150)
+  phone                String?           @db.VarChar(20)
+  user_type            UserType
+  agency_id            BigInt?
+  points               Int?              @default(0)
+  status               String?           @default("active") @db.VarChar(20)
+  cnie                 String?           @db.VarChar(20)
+  bank_rib             String?           @db.VarChar(24)
+  consent_marketing    Boolean?          @default(false)
+  consent_date         DateTime?         @db.Timestamptz
+  created_at           DateTime?         @default(now()) @db.Timestamptz
+  updated_at           DateTime?         @default(now()) @updatedAt @db.Timestamptz
+
+  agency               Agency?           @relation(fields: [agency_id], references: [id], onDelete: SetNull)
+  orders_client        Order[]           @relation("ClientOrders")
+  orders_driver        Order[]           @relation("DriverOrders")
+  orders_courier       Order[]           @relation("CourierOrders")
+  order_events         OrderEvent[]
+  manifests            Manifest[]        @relation("TransporterManifests")
+  payments_collected   Payment[]         @relation("CollectedBy")
+  invoices             Invoice[]
+  incidents_reported   Incident[]        @relation("ReportedBy")
+  confirmation_att     ConfirmationAttempt[]
+  return_events_rep    ReturnEvent[]     @relation("ReturnReportedBy")
+  return_events_val    ReturnEvent[]     @relation("ReturnValidatedBy")
+  api_integrations     ApiIntegration[]
+  cod_settlements      CodSettlement[]
+  team_owned           TeamMember[]      @relation("TeamOwner")
+  team_member_of       TeamMember[]      @relation("TeamMember")
+  agent_commissions    AgentCommission[]
+
+  @@index([user_type], name: "idx_users_type")
+  @@index([agency_id], name: "idx_users_agency")
+  @@map("users")
+}
+
+model Order {
+  id                         BigInt                @id @default(autoincrement())
+  tracking_code              String                @unique @db.VarChar(30)
+  client_id                  BigInt
+  driver_id                  BigInt?
+  courier_id                 BigInt?
+  agency_a_id                BigInt?
+  agency_b_id                BigInt?
+  pickup_address             String                @db.Text
+  delivery_address           String                @db.Text
+  recipient_name             String                @db.VarChar(150)
+  recipient_phone            String                @db.VarChar(20)
+  cod_amount                 Decimal?              @default(0) @db.Decimal(10, 2)
+  delivery_fee               Decimal?              @default(0) @db.Decimal(10, 2)
+  weight_kg                  Decimal?              @db.Decimal(6, 2)
+  status                     OrderStatus?          @default(pending)
+  confirmation_status        ConfirmationStatus?   @default(pending_confirmation)
+  confirmation_attempt_count Int?                  @default(0)
+  payment_method             PaymentMethod?        @default(cash)
+  created_at                 DateTime?             @default(now()) @db.Timestamptz
+  updated_at                 DateTime?             @default(now()) @updatedAt @db.Timestamptz
+
+  client                     User                  @relation("ClientOrders", fields: [client_id], references: [id])
+  driver                     User?                 @relation("DriverOrders", fields: [driver_id], references: [id])
+  courier                    User?                 @relation("CourierOrders", fields: [courier_id], references: [id])
+  agency_a                   Agency?               @relation("AgencyA", fields: [agency_a_id], references: [id])
+  agency_b                   Agency?               @relation("AgencyB", fields: [agency_b_id], references: [id])
+
+  order_events               OrderEvent[]
+  manifest_orders            ManifestOrder[]
+  delivery_notes             DeliveryNote[]
+  payments                   Payment[]
+  incidents                  Incident[]
+  confirmation_attempts      ConfirmationAttempt[]
+  notifications_log          NotificationLog[]
+  return_events              ReturnEvent[]
+  agent_commissions          AgentCommission[]
+
+  @@index([tracking_code], name: "idx_orders_tracking")
+  @@index([status], name: "idx_orders_status")
+  @@index([confirmation_status], name: "idx_orders_confirmation")
+  @@index([client_id], name: "idx_orders_client")
+  @@index([created_at], name: "idx_orders_created")
+  @@map("orders")
+}
+
+model OrderEvent {
+  id         BigInt    @id @default(autoincrement())
+  order_id   BigInt
+  event_type String    @db.VarChar(50)
+  actor_id   BigInt?
+  notes      String?   @db.Text
+  created_at DateTime? @default(now()) @db.Timestamptz
+
+  order      Order     @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  actor      User?     @relation(fields: [actor_id], references: [id])
+
+  @@index([order_id], name: "idx_order_events_order")
+  @@map("order_events")
+}
+
+model Manifest {
+  id                    BigInt          @id @default(autoincrement())
+  manifest_number       String          @unique @db.VarChar(30)
+  origin_agency_id      BigInt
+  destination_agency_id BigInt
+  transporter_id        BigInt?
+  status                String?         @default("prepared") @db.VarChar(30)
+  created_at            DateTime?       @default(now()) @db.Timestamptz
+
+  origin_agency         Agency          @relation("ManifestOrigin", fields: [origin_agency_id], references: [id])
+  destination_agency    Agency          @relation("ManifestDest", fields: [destination_agency_id], references: [id])
+  transporter           User?           @relation("TransporterManifests", fields: [transporter_id], references: [id])
+  manifest_orders       ManifestOrder[]
+
+  @@map("manifests")
+}
+
+model ManifestOrder {
+  id          BigInt   @id @default(autoincrement())
+  manifest_id BigInt
+  order_id    BigInt
+
+  manifest    Manifest @relation(fields: [manifest_id], references: [id], onDelete: Cascade)
+  order       Order    @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@unique([manifest_id, order_id])
+  @@map("manifest_orders")
+}
+
+model DeliveryNote {
+  id            BigInt    @id @default(autoincrement())
+  bl_number     String    @unique @db.VarChar(30)
+  order_id      BigInt
+  qr_code_data  String?   @db.Text
+  signature_url String?   @db.Text
+  created_at    DateTime? @default(now()) @db.Timestamptz
+
+  order         Order     @relation(fields: [order_id], references: [id], onDelete: Cascade)
+
+  @@map("delivery_notes")
+}
+
+model Payment {
+  id           BigInt        @id @default(autoincrement())
+  order_id     BigInt
+  amount       Decimal       @db.Decimal(10, 2)
+  method       PaymentMethod
+  status       String?       @default("pending") @db.VarChar(20)
+  collected_by BigInt?
+  created_at   DateTime?     @default(now()) @db.Timestamptz
+
+  order        Order         @relation(fields: [order_id], references: [id])
+  collector    User?         @relation("CollectedBy", fields: [collected_by], references: [id])
+
+  @@map("payments")
+}
+
+model Invoice {
+  id             BigInt    @id @default(autoincrement())
+  client_id      BigInt
+  invoice_number String    @unique @db.VarChar(30)
+  amount         Decimal   @db.Decimal(10, 2)
+  status         String?   @default("unpaid") @db.VarChar(20)
+  created_at     DateTime? @default(now()) @db.Timestamptz
+
+  client         User      @relation(fields: [client_id], references: [id])
+
+  @@map("invoices")
+}
+
+model Incident {
+  id          BigInt    @id @default(autoincrement())
+  order_id    BigInt
+  reported_by BigInt?
+  description String    @db.Text
+  status      String?   @default("open") @db.VarChar(20)
+  created_at  DateTime? @default(now()) @db.Timestamptz
+
+  order       Order     @relation(fields: [order_id], references: [id])
+  reporter    User?     @relation("ReportedBy", fields: [reported_by], references: [id])
+
+  @@map("incidents")
+}
+
+model ConfirmationAttempt {
+  id           BigInt        @id @default(autoincrement())
+  order_id     BigInt
+  agent_id     BigInt?
+  attempted_at DateTime?     @default(now()) @db.Timestamptz
+  result       AttemptResult
+  notes        String?       @db.Text
+
+  order        Order         @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  agent        User?         @relation(fields: [agent_id], references: [id])
+
+  @@index([order_id], name: "idx_confirmation_attempts_order")
+  @@map("confirmation_attempts")
+}
+
+model NotificationLog {
+  id              BigInt              @id @default(autoincrement())
+  order_id        BigInt?
+  recipient       String              @db.VarChar(50)
+  channel         NotificationChannel
+  event_trigger   String              @db.VarChar(50)
+  content         String              @db.Text
+  status          NotificationStatus? @default(sent)
+  provider_msg_id String?             @db.VarChar(100)
+  error_message   String?             @db.VarChar(255)
+  consent_type    String?             @db.VarChar(30)
+  created_at      DateTime?           @default(now()) @db.Timestamptz
+
+  order           Order?              @relation(fields: [order_id], references: [id], onDelete: SetNull)
+
+  @@index([order_id], name: "idx_notifications_order")
+  @@map("notifications_log")
+}
+
+model ReturnReason {
+  id            BigInt         @id @default(autoincrement())
+  code          String         @unique @db.VarChar(50)
+  label_fr      String         @db.VarChar(100)
+  label_ar      String         @db.VarChar(100)
+  category      ReturnCategory
+
+  return_events ReturnEvent[]
+
+  @@map("return_reasons")
+}
+
+model ReturnEvent {
+  id           BigInt         @id @default(autoincrement())
+  order_id     BigInt
+  reason_code  String         @db.VarChar(50)
+  reported_by  BigInt?
+  validated_by BigInt?
+  decision     ReturnDecision
+  return_fee   Decimal?       @default(0) @db.Decimal(10, 2)
+  notes        String?        @db.Text
+  created_at   DateTime?      @default(now()) @db.Timestamptz
+
+  order        Order          @relation(fields: [order_id], references: [id], onDelete: Cascade)
+  reason       ReturnReason   @relation(fields: [reason_code], references: [code])
+  reporter     User?          @relation("ReturnReportedBy", fields: [reported_by], references: [id])
+  validator    User?          @relation("ReturnValidatedBy", fields: [validated_by], references: [id])
+
+  @@index([order_id], name: "idx_return_events_order")
+  @@map("return_events")
+}
+
+model ApiIntegration {
+  id             BigInt    @id @default(autoincrement())
+  client_id      BigInt
+  platform       String    @db.VarChar(30)
+  api_key        String    @unique @db.VarChar(100)
+  webhook_secret String    @db.VarChar(255)
+  active         Boolean?  @default(true)
+  created_at     DateTime? @default(now()) @db.Timestamptz
+
+  client         User      @relation(fields: [client_id], references: [id])
+
+  @@map("api_integrations")
+}
+
+model CodSettlement {
+  id                  BigInt            @id @default(autoincrement())
+  settlement_number   String            @unique @db.VarChar(50)
+  client_id           BigInt
+  total_cod_collected Decimal           @db.Decimal(10, 2)
+  total_delivery_fees Decimal           @db.Decimal(10, 2)
+  net_amount_due      Decimal           @db.Decimal(10, 2)
+  payout_cycle        PayoutCycle?      @default(daily_j2)
+  bank_rib            String            @db.VarChar(24)
+  status              SettlementStatus? @default(pending)
+  payment_reference   String?           @db.VarChar(100)
+  paid_at             DateTime?         @db.Timestamptz
+  created_at          DateTime?         @default(now()) @db.Timestamptz
+
+  client              User              @relation(fields: [client_id], references: [id])
+
+  @@index([client_id], name: "idx_settlements_client")
+  @@map("cod_settlements")
+}
+
+model TeamMember {
+  id                   BigInt    @id @default(autoincrement())
+  owner_id             BigInt
+  member_id            BigInt
+  role                 String    @db.VarChar(30)
+  commission_per_order Decimal?  @default(0) @db.Decimal(10, 2)
+  created_at           DateTime? @default(now()) @db.Timestamptz
+
+  owner                User      @relation("TeamOwner", fields: [owner_id], references: [id])
+  member               User      @relation("TeamMember", fields: [member_id], references: [id])
+
+  @@unique([owner_id, member_id])
+  @@map("team_members")
+}
+
+model AgentCommission {
+  id         BigInt    @id @default(autoincrement())
+  order_id   BigInt
+  agent_id   BigInt
+  amount     Decimal   @db.Decimal(10, 2)
+  status     String?   @default("pending") @db.VarChar(20)
+  created_at DateTime? @default(now()) @db.Timestamptz
+
+  order      Order     @relation(fields: [order_id], references: [id])
+  agent      User      @relation(fields: [agent_id], references: [id])
+
+  @@map("agent_commissions")
+}
