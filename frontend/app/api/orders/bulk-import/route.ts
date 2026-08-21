@@ -70,7 +70,8 @@ export async function POST(request: NextRequest) {
         package_description: row.package_description || "Colis Importé",
         cod_amount: cod,
         confirmation_status: confirmationStatus,
-        attempts_count: 0,
+        confirmation_attempt_count: 0,
+        attempts: [],
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })

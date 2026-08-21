@@ -6,7 +6,7 @@ import QrScanner from "@/components/qr-scanner"
 import { MoroccanCitySelect } from "@/components/moroccan-city-select"
 import { useLocation } from "@/hooks/use-location"
 import { useState, useEffect, useMemo } from "react"
-import { useWebSocket } from "@/lib/websocket"
+import { useWebSocket } from "@service/websocket"
 import NextImage from "next/image"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
@@ -757,7 +757,7 @@ export default function ClientDashboard() {
         return "bg-purple-100 text-purple-800"
       case "in_transit":
         return "bg-orange-100 text-orange-800"
-      case "in_transit_to_b":
+      case "inter_agency_transit":
         return "bg-orange-100 text-orange-800"
       case "agency_a_entry":
       case "agency_b_entry":
@@ -790,7 +790,7 @@ export default function ClientDashboard() {
         return "Récupéré"
       case "in_transit":
         return "En Transit"
-      case "in_transit_to_b":
+      case "inter_agency_transit":
         return "En transit vers agence B"
       case "agency_a_entry":
         return "Entré agence A"
@@ -854,16 +854,16 @@ export default function ClientDashboard() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-900 text-gray-700 dark:text-slate-300">
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900 text-gray-700 dark:text-slate-300">
         Chargement...
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-slate-900 flex flex-col">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex flex-col">
       {showNotification && (
-        <div className="fixed top-4 right-4 z-50 bg-gradient-to-r from-tizla-blue to-tizla-red text-white px-4 py-2 rounded-lg shadow-lg">
+        <div className="fixed top-4 right-4 z-50 bg-tizla-blue text-white px-4 py-2 rounded-lg shadow-lg">
           {showNotification}
         </div>
       )}
@@ -1214,7 +1214,7 @@ export default function ClientDashboard() {
                       <option value="pickup_scheduled">Ramassage planifié</option>
                       <option value="picked_up">Récupéré</option>
                       <option value="in_transit">En transit</option>
-                      <option value="in_transit_to_b">En transit vers agence B</option>
+                      <option value="inter_agency_transit">En transit vers agence B</option>
                       <option value="agency_a_entry">Entré agence A</option>
                       <option value="agency_b_entry">Entré agence B</option>
                       <option value="warehouse_stock">En stock</option>

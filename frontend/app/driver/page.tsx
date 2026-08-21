@@ -7,11 +7,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Switch } from "@/components/ui/switch"
-import { MapPin, Package, Clock, Phone, Navigation, Star, Truck, Home, DollarSign } from "lucide-react"
+import { MapPin, Package, Clock, Phone, Navigation, Star, Truck, DollarSign } from "lucide-react"
 import { useLocation } from "@/hooks/use-location"
 import { useWebSocket } from "@service/websocket"
-import Link from "next/link"
-import { ThemeToggle } from "@/components/theme-toggle"
+import { DashboardHeader, DashboardToast } from "@/components/dashboard/dashboard-header"
 
 
 interface DeliveryOrder {
@@ -287,33 +286,23 @@ export default function DriverDashboard() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-slate-900 text-gray-700 dark:text-slate-300">Chargement...</div>
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-900 text-gray-700 dark:text-slate-300">Chargement...</div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-slate-900">
-      {showNotification && (
-        <div className="fixed top-4 right-4 z-50 bg-gradient-to-r from-tizla-blue to-tizla-red text-white px-4 py-2 rounded-lg shadow-lg">
-          {showNotification}
-        </div>
-      )}
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-900">
+      <DashboardToast message={showNotification} />
 
-      <header className="bg-white dark:bg-slate-950 border-b sticky top-0 z-50">
-        <div className="container py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <NextImage src="/images/tizla-logo.png" alt="Tizla Delivery" width={40} height={40} className="rounded-full" />
-            <div>
-              <h1 className="text-lg font-bold text-tizla-dark">Espace Livreur</h1>
-              <p className="text-sm text-muted-foreground">
-                Bienvenue{currentUser?.first_name ? `, ${currentUser.first_name}` : ""}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <ThemeToggle />
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-medium">Disponible</span>
+      <DashboardHeader
+        icon={<NextImage src="/images/tizla-logo.png" alt="Tizla Delivery" width={24} height={24} className="rounded-full" />}
+        title="Espace Livreur"
+        userName={currentUser?.first_name ? `${currentUser.first_name} ${currentUser?.last_name ?? ""}`.trim() : undefined}
+        userRole="Livreur"
+        extraActions={
+          <>
+            <div className="hidden md:flex items-center gap-2">
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Disponible</span>
               <Switch
                 checked={isAvailable}
                 onCheckedChange={(checked) => handleToggleAvailability(checked)}
@@ -323,29 +312,17 @@ export default function DriverDashboard() {
             <Badge variant={isAvailable ? "default" : "secondary"} className={isAvailable ? "bg-tizla-blue" : ""}>
               {isAvailable ? "En Ligne" : "Hors Ligne"}
             </Badge>
-            <Badge variant={isConnected ? "default" : "destructive"} className={isConnected ? "bg-blue-500" : ""}>
+            <Badge variant={isConnected ? "default" : "destructive"} className={isConnected ? "bg-tizla-blue" : ""}>
               {isConnected ? "Connecté" : "Déconnecté"}
             </Badge>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                localStorage.removeItem("token")
-                localStorage.removeItem("user")
-                window.location.href = "/auth/signin"
-              }}
-            >
-              Déconnexion
-            </Button>
-            <Link href="/">
-              <Button variant="outline" size="sm" className="bg-white/80 backdrop-blur-sm">
-                <Home className="w-4 h-4 mr-2" />
-                Accueil
-              </Button>
-            </Link>
-          </div>
-        </div>
-      </header>
+          </>
+        }
+        onLogout={() => {
+          localStorage.removeItem("token")
+          localStorage.removeItem("user")
+          window.location.href = "/auth/signin"
+        }}
+      />
 
       <div className="container py-8">
         <div className="grid md:grid-cols-4 gap-6 mb-8">

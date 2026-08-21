@@ -9,6 +9,7 @@ import { financeRouter } from "./routes/finance.routes"
 import { integrationsRouter } from "./routes/integrations.routes"
 import { usersRouter } from "./routes/users.routes"
 import { analyticsRouter } from "./routes/analytics.routes"
+import { startWebSocketServer } from "./websocket"
 
 dotenv.config()
 
@@ -58,3 +59,6 @@ app.listen(PORT, () => {
   console.log(`📊 Health Check: http://localhost:${PORT}/api/health`)
   console.log(`=================================================\n`)
 })
+
+// Serveur WebSocket temps réel (GPS livreurs, statuts commandes, notifications)
+startWebSocketServer()

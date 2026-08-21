@@ -99,6 +99,13 @@ const statusTone: Record<string, string> = {
 }
 
 export default function AdminDashboard() {
+  const [currentUser, setCurrentUser] = useState<{
+    id: number
+    first_name?: string
+    last_name?: string
+    email: string
+    user_type: string
+  } | null>(null)
   const [stats, setStats] = useState<DashboardStats>({
     totalOrders: 0,
     activeDrivers: 0,
@@ -128,6 +135,26 @@ export default function AdminDashboard() {
   // Dashboard Interactive Filters
   const [clientFilter, setClientFilter] = useState("Tous les clients")
   const [zoneFilter, setZoneFilter] = useState("Toutes les zones")
+
+  useEffect(() => {
+    // Le middleware protège déjà l'accès à /admin côté serveur, mais on
+    // récupère ici l'identité réelle (jamais depuis localStorage, falsifiable)
+    // pour l'affichage, et on redirige en secours si le cookie a expiré.
+    const loadUser = async () => {
+      try {
+        const res = await fetch("/api/auth/me")
+        if (!res.ok) {
+          window.location.href = "/auth/signin"
+          return
+        }
+        const data = await res.json()
+        setCurrentUser(data.user)
+      } catch {
+        window.location.href = "/auth/signin"
+      }
+    }
+    loadUser()
+  }, [])
 
   useEffect(() => {
     const load = async () => {
@@ -3208,26 +3235,35 @@ export default function AdminDashboard() {
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" className="flex items-center gap-2 rounded-full border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-1 h-auto hover:bg-slate-100 dark:hover:bg-slate-800">
                     <Avatar className="h-8 w-8">
-                      <AvatarFallback className="bg-purple-100 text-purple-700">A</AvatarFallback>
+                      <AvatarFallback className="bg-purple-100 text-purple-700">
+                        {(currentUser?.first_name?.[0] || "A").toUpperCase()}
+                      </AvatarFallback>
                     </Avatar>
-                    <span className="text-sm font-medium text-slate-800 dark:text-slate-200 hidden sm:inline">Admin</span>
+                    <span className="text-sm font-medium text-slate-800 dark:text-slate-200 hidden sm:inline">
+                      {currentUser ? `${currentUser.first_name ?? ""} ${currentUser.last_name ?? ""}`.trim() || currentUser.email : "..."}
+                    </span>
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
                   <div className="px-2 py-2 flex items-center gap-3 border-b border-slate-200 dark:border-slate-800">
                     <Avatar className="h-10 w-10">
-                      <AvatarFallback className="bg-purple-100 text-purple-700 font-semibold">A</AvatarFallback>
+                      <AvatarFallback className="bg-purple-100 text-purple-700 font-semibold">
+                        {(currentUser?.first_name?.[0] || "A").toUpperCase()}
+                      </AvatarFallback>
                     </Avatar>
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-semibold text-slate-900 dark:text-white">Admin</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">admin@tizla.com</p>
+                      <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                        {currentUser ? `${currentUser.first_name ?? ""} ${currentUser.last_name ?? ""}`.trim() || "Admin" : "Admin"}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate">{currentUser?.email ?? ""}</p>
                     </div>
                   </div>
                   <DropdownMenuItem className="gap-2 cursor-pointer my-1" onClick={() => setActiveNav("Mon Compte")}>
                     <User className="h-4 w-4" />
                     <span>Mon Compte</span>
                   </DropdownMenuItem>
-                  <DropdownMenuItem className="gap-2 cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50" onClick={() => {
+                  <DropdownMenuItem className="gap-2 cursor-pointer text-red-600 focus:text-red-600 focus:bg-red-50" onClick={async () => {
+                    await fetch("/api/auth/logout", { method: "POST" })
                     localStorage.removeItem("token")
                     localStorage.removeItem("user")
                     window.location.href = "/auth/signin"

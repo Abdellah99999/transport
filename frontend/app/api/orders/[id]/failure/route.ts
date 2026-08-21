@@ -22,7 +22,7 @@ export async function POST(
       await DatabaseHelpers.createOrderEvent({
         order_id: orderId,
         actor_id: user?.id,
-        event_type: "delivery_failed",
+        event_type: "failed",
         description: `Échec livraison (Tentative ${attempt_number || 1}) - Motif : ${reason}. Note : ${note || "N/A"}`,
       })
     } catch {

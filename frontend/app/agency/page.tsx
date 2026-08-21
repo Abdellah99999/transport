@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Input } from "@/components/ui/input"
+import { DashboardHeader, DashboardToast } from "@/components/dashboard/dashboard-header"
 import {
     Package,
     Truck,
@@ -16,21 +17,37 @@ import {
     Clock,
     MapPin,
     ClipboardList,
-    LogOut,
     Building2,
 } from "lucide-react"
 import { useWebSocket } from "@service/websocket"
-import { ThemeToggle } from "@/components/theme-toggle"
 
 export default function AgencyDashboard() {
     const [currentUser, setCurrentUser] = useState<any>(null)
     const [agency, setAgency] = useState<any>(null)
+    const [allAgencies, setAllAgencies] = useState<any[]>([])
+    const [transporters, setTransporters] = useState<any[]>([])
+    const [manifests, setManifests] = useState<any[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [orders, setOrders] = useState<any[]>([])
     const [searchId, setSearchId] = useState("")
     const [showNotification, setShowNotification] = useState("")
+    const [selectedDestination, setSelectedDestination] = useState("")
+    const [selectedTransporter, setSelectedTransporter] = useState("")
 
     const { sendMessage } = useWebSocket("ws://localhost:3001")
+
+    const loadManifests = async (agencyId: number) => {
+        const [outgoingRes, incomingRes] = await Promise.all([
+            fetch(`/api/manifests?origin_agency_id=${agencyId}`),
+            fetch(`/api/manifests?destination_agency_id=${agencyId}&status=in_transit`),
+        ])
+        const outgoing = outgoingRes.ok ? (await outgoingRes.json()).manifests || [] : []
+        const incoming = incomingRes.ok ? (await incomingRes.json()).manifests || [] : []
+        // Dédoublonne au cas où une agence serait à la fois origine et destination
+        const byId = new Map<number, any>()
+        ;[...outgoing, ...incoming].forEach((m) => byId.set(m.id, m))
+        setManifests(Array.from(byId.values()))
+    }
 
     useEffect(() => {
         const loadData = async () => {
@@ -49,8 +66,10 @@ export default function AgencyDashboard() {
                 const agencyRes = await fetch("/api/agencies")
                 if (agencyRes.ok) {
                     const { agencies } = await agencyRes.json()
+                    setAllAgencies(agencies)
                     const myAgency = agencies.find((a: any) => a.id === parsed.agency_id)
                     setAgency(myAgency)
+                    if (myAgency) await loadManifests(myAgency.id)
                 }
 
                 // Fetch all orders
@@ -58,6 +77,13 @@ export default function AgencyDashboard() {
                 if (ordersRes.ok) {
                     const data = await ordersRes.json()
                     setOrders(data.orders || [])
+                }
+
+                // Fetch transporters available for manifest assignment
+                const transportersRes = await fetch("/api/agency/transporters")
+                if (transportersRes.ok) {
+                    const data = await transportersRes.json()
+                    setTransporters(data.transporters || [])
                 }
             } catch (err) {
                 console.error("Failed to load agency data", err)
@@ -67,6 +93,84 @@ export default function AgencyDashboard() {
         }
         loadData()
     }, [])
+
+    const handleCreateManifest = async () => {
+        const ordersToShip = orders.filter(o => o.status === "transit_prep")
+        if (ordersToShip.length === 0) {
+            setShowNotification("Aucun colis prêt pour le transfert")
+            return
+        }
+        if (!selectedDestination || !selectedTransporter) {
+            setShowNotification("Choisissez une agence de destination et un transporteur")
+            return
+        }
+        try {
+            const res = await fetch("/api/manifests", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    transporter_id: Number(selectedTransporter),
+                    origin_agency_id: agency.id,
+                    destination_agency_id: Number(selectedDestination),
+                    order_ids: ordersToShip.map(o => o.id),
+                }),
+            })
+            if (res.ok) {
+                setShowNotification(`Manifeste créé avec ${ordersToShip.length} colis`)
+                setSelectedDestination("")
+                setSelectedTransporter("")
+                await loadManifests(agency.id)
+                const ordersRes = await fetch("/api/orders?status=all")
+                if (ordersRes.ok) setOrders((await ordersRes.json()).orders || [])
+            } else {
+                setShowNotification("Échec de la création du manifeste")
+            }
+        } catch (err) {
+            console.error(err)
+        }
+    }
+
+    const handleDepartManifest = async (manifestId: number) => {
+        try {
+            const res = await fetch(`/api/manifests/${manifestId}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "depart" }),
+            })
+            if (res.ok) {
+                setShowNotification("Manifeste parti — colis en transit")
+                await loadManifests(agency.id)
+                const ordersRes = await fetch("/api/orders?status=all")
+                if (ordersRes.ok) setOrders((await ordersRes.json()).orders || [])
+            } else {
+                const data = await res.json()
+                setShowNotification(data.error || "Échec du départ")
+            }
+        } catch (err) {
+            console.error(err)
+        }
+    }
+
+    const handleArriveManifest = async (manifestId: number) => {
+        try {
+            const res = await fetch(`/api/manifests/${manifestId}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "arrive" }),
+            })
+            if (res.ok) {
+                setShowNotification("Manifeste réceptionné — colis entrés en agence")
+                await loadManifests(agency.id)
+                const ordersRes = await fetch("/api/orders?status=all")
+                if (ordersRes.ok) setOrders((await ordersRes.json()).orders || [])
+            } else {
+                const data = await res.json()
+                setShowNotification(data.error || "Échec de la réception")
+            }
+        } catch (err) {
+            console.error(err)
+        }
+    }
 
     // Filters
     const stockOrders = useMemo(() =>
@@ -124,38 +228,19 @@ export default function AgencyDashboard() {
 
     return (
         <div className="min-h-screen bg-slate-50 dark:bg-slate-900 flex flex-col">
-            {showNotification && (
-                <div className="fixed top-4 right-4 z-50 bg-tizla-blue text-white px-4 py-2 rounded-lg shadow-lg">
-                    {showNotification}
-                </div>
-            )}
+            <DashboardToast message={showNotification} />
 
-            {/* Header */}
-            <header className="bg-white dark:bg-slate-950 border-b px-8 py-4 flex items-center justify-between sticky top-0 z-40">
-                <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 bg-tizla-blue rounded-lg flex items-center justify-center text-white">
-                        <Building2 className="w-6 h-6" />
-                    </div>
-                    <div>
-                        <h1 className="text-xl font-bold text-slate-900 dark:text-white">{agency?.name || "Agence Tizla"}</h1>
-                        <Badge variant="outline" className="text-slate-500 dark:text-slate-400">{agency?.city}</Badge>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-4">
-                    <ThemeToggle />
-                    <div className="text-right hidden sm:block">
-                        <p className="text-sm font-semibold">{currentUser?.first_name} {currentUser?.last_name}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">Magasinier</p>
-                    </div>
-                    <Button variant="ghost" size="icon" onClick={() => {
-                        localStorage.removeItem("user");
-                        window.location.href = "/auth/signin";
-                    }}>
-                        <LogOut className="w-5 h-5 text-slate-400 dark:text-slate-500" />
-                    </Button>
-                </div>
-            </header>
+            <DashboardHeader
+                icon={<Building2 className="w-6 h-6" />}
+                title={agency?.name || "Agence Tizla"}
+                subtitle={agency?.city}
+                userName={currentUser ? `${currentUser.first_name} ${currentUser.last_name}` : undefined}
+                userRole="Magasinier"
+                onLogout={() => {
+                    localStorage.removeItem("user")
+                    window.location.href = "/auth/signin"
+                }}
+            />
 
             <main className="flex-1 container py-8">
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
@@ -316,42 +401,89 @@ export default function AgencyDashboard() {
                                     <CardDescription>Colis prêts à être chargés pour une autre agence (Étape 4)</CardDescription>
                                 </CardHeader>
                                 <CardContent>
-                                    <div className="space-y-3">
+                                    <div className="space-y-3 mb-4">
                                         {orders.filter(o => o.status === "transit_prep").map(o => (
                                             <div key={o.id} className="p-3 border rounded-lg flex items-center justify-between">
                                                 <div>
                                                     <p className="font-bold text-sm">{o.tracking_code}</p>
                                                     <p className="text-xs text-slate-500 dark:text-slate-400">Dest: {o.delivery_address}</p>
                                                 </div>
-                                                <Button size="sm" variant="outline">Assigner chauffeur</Button>
+                                                <Badge variant="secondary">En attente de manifeste</Badge>
                                             </div>
                                         ))}
                                         {orders.filter(o => o.status === "transit_prep").length === 0 && (
                                             <p className="text-center py-8 text-slate-400 dark:text-slate-500">Aucun colis en préparation</p>
                                         )}
                                     </div>
+
+                                    {orders.filter(o => o.status === "transit_prep").length > 0 && (
+                                        <div className="border-t pt-4 space-y-2">
+                                            <p className="text-xs font-semibold uppercase text-slate-400">Créer un manifeste pour ces colis</p>
+                                            <select
+                                                className="w-full h-10 border rounded-md px-2 text-sm bg-white dark:bg-slate-950"
+                                                value={selectedDestination}
+                                                onChange={e => setSelectedDestination(e.target.value)}
+                                            >
+                                                <option value="">Agence de destination...</option>
+                                                {allAgencies.filter(a => a.id !== agency?.id).map(a => (
+                                                    <option key={a.id} value={a.id}>{a.name} ({a.city})</option>
+                                                ))}
+                                            </select>
+                                            <select
+                                                className="w-full h-10 border rounded-md px-2 text-sm bg-white dark:bg-slate-950"
+                                                value={selectedTransporter}
+                                                onChange={e => setSelectedTransporter(e.target.value)}
+                                            >
+                                                <option value="">Transporteur / navette...</option>
+                                                {transporters.map(t => (
+                                                    <option key={t.id} value={t.id}>{t.first_name} {t.last_name}</option>
+                                                ))}
+                                            </select>
+                                            <Button className="w-full bg-tizla-blue" onClick={handleCreateManifest}>
+                                                Créer le manifeste
+                                            </Button>
+                                        </div>
+                                    )}
                                 </CardContent>
                             </Card>
 
                             <Card>
                                 <CardHeader>
-                                    <CardTitle>Transferts en cours</CardTitle>
-                                    <CardDescription>Colis en transit entre agences (Étape 5)</CardDescription>
+                                    <CardTitle>Manifestes</CardTitle>
+                                    <CardDescription>Lots scellés en préparation, en transit ou à réceptionner (Étape 5-6)</CardDescription>
                                 </CardHeader>
                                 <CardContent>
                                     <div className="space-y-3">
-                                        {orders.filter(o => o.status === "inter_agency_transit").map(o => (
-                                            <div key={o.id} className="p-3 border rounded-lg bg-blue-50/50 flex items-center justify-between">
+                                        {manifests.map(m => (
+                                            <div key={m.id} className="p-3 border rounded-lg flex items-center justify-between">
                                                 <div>
-                                                    <p className="font-bold text-sm text-blue-700 dark:text-blue-400">{o.tracking_code}</p>
+                                                    <p className="font-bold text-sm">{m.manifest_number || `Manifeste #${m.id}`}</p>
                                                     <div className="flex items-center gap-2 mt-1">
                                                         <Clock className="w-3 h-3 text-slate-400 dark:text-slate-500" />
-                                                        <p className="text-xs text-slate-500 dark:text-slate-400">Parti il y a 2h</p>
+                                                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                                                            {m.total_orders ?? 0} colis
+                                                            {m.origin_agency_id === agency?.id ? " · sortant" : " · entrant"}
+                                                        </p>
                                                     </div>
                                                 </div>
-                                                <Badge className="bg-blue-600 text-white animate-pulse">En Transit</Badge>
+                                                {m.status === "pending" && m.origin_agency_id === agency?.id && (
+                                                    <Button size="sm" className="bg-amber-600 hover:bg-amber-700" onClick={() => handleDepartManifest(m.id)}>
+                                                        Confirmer départ
+                                                    </Button>
+                                                )}
+                                                {m.status === "in_transit" && m.destination_agency_id === agency?.id && (
+                                                    <Button size="sm" className="bg-tizla-blue" onClick={() => handleArriveManifest(m.id)}>
+                                                        Confirmer arrivée
+                                                    </Button>
+                                                )}
+                                                {m.status === "in_transit" && m.origin_agency_id === agency?.id && (
+                                                    <Badge className="bg-blue-600 text-white animate-pulse">En Transit</Badge>
+                                                )}
                                             </div>
                                         ))}
+                                        {manifests.length === 0 && (
+                                            <p className="text-center py-8 text-slate-400 dark:text-slate-500">Aucun manifeste</p>
+                                        )}
                                     </div>
                                 </CardContent>
                             </Card>
