@@ -405,9 +405,14 @@ export async function POST(request: NextRequest) {
 
     if (userFromDb) {
       const isBcrypt = userFromDb.password_hash?.startsWith("$2a$") || userFromDb.password_hash?.startsWith("$2b$")
+      // SÉCURITÉ : les mots de passe démo ("demo123456", "123456", "password") ne doivent
+      // JAMAIS authentifier un compte réel de la base de données — sinon n'importe quel
+      // compte non encore migré vers bcrypt est accessible à tous. Seul un vrai match
+      // (bcrypt ou exact) est accepté ici. Le fallback démo est réservé aux comptes
+      // DEMO_USERS explicitement listés plus bas, et seulement si activé.
       const isValidPassword = isBcrypt
         ? await bcrypt.compare(password, userFromDb.password_hash)
-        : password === userFromDb.password_hash || VALID_DEMO_PASSWORDS.includes(password)
+        : password === userFromDb.password_hash
 
       if (!isValidPassword) {
         return NextResponse.json({ error: "Mot de passe incorrect" }, { status: 401 })
@@ -427,6 +432,11 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Fallback sur les comptes de démonstration préconfigurés
+    // SÉCURITÉ : désactivé par défaut. À n'activer (ALLOW_DEMO_LOGIN=true) qu'en
+    // environnement de démo/dev, jamais en production avec de vraies données clients.
+    if (process.env.ALLOW_DEMO_LOGIN !== "true") {
+      return NextResponse.json({ error: "Utilisateur non trouvé" }, { status: 401 })
+    }
     const demoUser = DEMO_USERS[normalizedEmail]
     if (demoUser) {
       if (VALID_DEMO_PASSWORDS.includes(password)) {

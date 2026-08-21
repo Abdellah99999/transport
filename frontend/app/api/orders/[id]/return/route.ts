@@ -41,7 +41,7 @@ export async function POST(
       await DatabaseHelpers.createOrderEvent({
         order_id: orderId,
         actor_id: user?.id,
-        event_type: "order_returned",
+        event_type: "returned",
         description,
       })
     } catch {

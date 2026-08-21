@@ -70,12 +70,12 @@ class AsyncJobQueue {
 export const AppQueue = new AsyncJobQueue()
 
 // Enregistrement par défaut des workers standards
-AppQueue.registerWorker("send-sms", async (job) => {
+AppQueue.registerWorker<import("../notifications/sms").SmsPayload>("send-sms", async (job) => {
   const { sendSms } = await import("../notifications/sms")
   await sendSms(job.data)
 })
 
-AppQueue.registerWorker("send-email", async (job) => {
+AppQueue.registerWorker<import("../notifications/email").EmailPayload>("send-email", async (job) => {
   const { sendEmail } = await import("../notifications/email")
   await sendEmail(job.data)
 })

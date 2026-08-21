@@ -46,83 +46,56 @@ export function useWebSocket(url: string) {
 
   const connect = useCallback(() => {
     try {
-      console.log("[v0] Attempting WebSocket connection to:", url)
+      const socket = new WebSocket(url)
+      ws.current = socket
 
-      // For demo purposes, we'll simulate a WebSocket connection
-      // In production, this would connect to a real WebSocket server
-      setIsConnected(true)
-      setConnectionError(null)
+      socket.onopen = () => {
+        setIsConnected(true)
+        setConnectionError(null)
+      }
 
-      // Simulate connection established
-      console.log("[v0] WebSocket connected (simulated)")
+      socket.onmessage = (event) => {
+        let message: WebSocketMessage
+        try {
+          message = JSON.parse(event.data)
+        } catch {
+          return
+        }
+        setLastMessage(message)
 
-      // Simulate periodic messages for demo
-      const interval = setInterval(() => {
-        const mockMessages = [
-          {
-            type: "driver_location_update",
-            data: {
-              driver_id: 1,
-              latitude: 33.5812 + (Math.random() - 0.5) * 0.01,
-              longitude: -7.5965 + (Math.random() - 0.5) * 0.01,
-              available: true,
-              current_order_id: 2,
-            },
-            timestamp: Date.now(),
-          },
-          {
-            type: "order_status_update",
-            data: {
-              order_id: 2,
-              status: "in_transit",
-              driver_location: {
-                latitude: 33.5812 + (Math.random() - 0.5) * 0.01,
-                longitude: -7.5965 + (Math.random() - 0.5) * 0.01,
-              },
-              estimated_arrival: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-              message: "Le livreur est en route",
-            },
-            timestamp: Date.now(),
-          },
-          {
-            type: "new_order_notification",
-            data: {
-              order_id: Math.floor(Math.random() * 1000) + 100,
-              client_name: "Nouveau Client",
-              pickup_address: "Nouvelle adresse de récupération",
-              delivery_fee: Math.floor(Math.random() * 30) + 15,
-            },
-            timestamp: Date.now(),
-          },
-        ]
-
-        const randomMessage = mockMessages[Math.floor(Math.random() * mockMessages.length)]
-        setLastMessage(randomMessage)
-
-        // Call registered handlers (support multiple handlers per type)
-        const handlers = messageHandlers.current.get(randomMessage.type)
+        const handlers = messageHandlers.current.get(message.type)
         if (handlers) {
           for (const h of handlers) {
             try {
-              h(randomMessage.data)
+              h(message.data)
             } catch (err) {
-              console.error('[v0] ws handler error', err)
+              console.error("[ws] handler error", err)
             }
           }
         }
-      }, 5000)
+      }
 
-      // Cleanup function
-      return () => {
-        clearInterval(interval)
+      socket.onerror = () => {
+        setConnectionError("Erreur de connexion WebSocket")
+      }
+
+      socket.onclose = () => {
         setIsConnected(false)
+        ws.current = null
+        // Reconnexion automatique après 3s (backoff simple)
+        reconnectTimeoutRef.current = setTimeout(() => {
+          connect()
+        }, 3000)
+      }
+
+      return () => {
+        socket.close()
       }
     } catch (error) {
-      console.error("[v0] WebSocket connection error:", error)
+      console.error("[ws] WebSocket connection error:", error)
       setConnectionError("Erreur de connexion WebSocket")
       setIsConnected(false)
 
-      // Attempt reconnection after 3 seconds
       reconnectTimeoutRef.current = setTimeout(() => {
         connect()
       }, 3000)
@@ -150,28 +123,13 @@ export function useWebSocket(url: string) {
         ...message,
       }
 
-      console.log("[v0] Sending WebSocket message:", fullMessage)
-
-      // In a real implementation, this would send via WebSocket
-      // For demo, we'll just log it
-      if (isConnected) {
-        console.log("[v0] Message sent successfully (simulated)")
-        // Also invoke any registered handlers for this message type so components can react in dev
-        const handlers = messageHandlers.current.get(fullMessage.type)
-        if (handlers) {
-          for (const h of handlers) {
-            try {
-              h(fullMessage.data)
-            } catch (e) {
-              console.warn("[v0] Error invoking message handler:", e)
-            }
-          }
-        }
+      if (ws.current && ws.current.readyState === WebSocket.OPEN) {
+        ws.current.send(JSON.stringify(fullMessage))
       } else {
-        console.warn("[v0] Cannot send message - WebSocket not connected")
+        console.warn("[ws] Cannot send message - WebSocket not connected")
       }
     },
-    [isConnected],
+    [],
   )
 
   useEffect(() => {

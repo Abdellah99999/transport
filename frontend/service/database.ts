@@ -69,6 +69,7 @@ export interface Manifest {
   transporter_id: number;
   origin_agency_id: number;
   destination_agency_id: number;
+  created_by?: number;
   status: "pending" | "in_transit" | "completed";
   order_ids: number[];
   created_at: Date;
@@ -220,16 +221,121 @@ export const DatabaseHelpers = {
     return rows as Manifest[];
   },
 
-  async createManifest(data: Partial<Manifest>): Promise<boolean> {
+  async findManifests(filters: { originAgencyId?: number; destinationAgencyId?: number; status?: string }): Promise<Manifest[]> {
+    const clauses: string[] = [];
+    const values: any[] = [];
+    if (filters.originAgencyId) { clauses.push("origin_agency_id = ?"); values.push(filters.originAgencyId); }
+    if (filters.destinationAgencyId) { clauses.push("destination_agency_id = ?"); values.push(filters.destinationAgencyId); }
+    if (filters.status) { clauses.push("status = ?"); values.push(filters.status); }
+    const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+    const [rows] = await pool.execute<RowDataPacket[]>(`SELECT * FROM manifests ${where} ORDER BY created_at DESC`, values);
+    return rows as Manifest[];
+  },
+
+  // Trace un événement dans l'historique immuable du colis (order_events).
+  // Utilisé par les routes d'échec de livraison / retour, qui appelaient déjà
+  // cette méthode alors qu'elle n'existait pas encore (échouait silencieusement,
+  // avalé par un try/catch) — la traçabilité de ces événements était donc perdue.
+  async createOrderEvent(data: {
+    order_id: number
+    actor_id?: number
+    agency_id?: number
+    event_type: string
+    description: string
+    latitude?: number
+    longitude?: number
+    proof_type?: string
+    proof_url?: string
+    metadata?: Record<string, any>
+  }): Promise<boolean> {
+    await pool.execute(
+      `INSERT INTO order_events
+        (order_id, actor_id, agency_id, event_type, description, latitude, longitude, proof_type, proof_url, metadata)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        data.order_id,
+        data.actor_id ?? null,
+        data.agency_id ?? null,
+        data.event_type,
+        data.description,
+        data.latitude ?? null,
+        data.longitude ?? null,
+        data.proof_type ?? null,
+        data.proof_url ?? null,
+        data.metadata ? JSON.stringify(data.metadata) : null,
+      ]
+    );
+    return true;
+  },
+
+  async createManifest(data: Partial<Manifest>): Promise<{ id: number; manifest_number: string }> {
+    const orderCount = data.order_ids?.length ?? 0;
+    // manifest_number et created_by sont NOT NULL en base (colonnes sans valeur par
+    // défaut) : leur omission ici faisait échouer silencieusement toute création de
+    // manifeste en base réelle (l'appel semblait fonctionner en dev car les erreurs
+    // étaient avalées plus haut dans la chaîne).
+    const manifestNumber = `MAN-${Date.now().toString(36).toUpperCase()}`;
     const [result] = await (pool as any).execute(
-      "INSERT INTO manifests (courier_id, origin_agency_id, destination_agency_id, status) VALUES (?, ?, ?, 'pending')",
-      [data.transporter_id, data.origin_agency_id, data.destination_agency_id]
+      "INSERT INTO manifests (manifest_number, courier_id, origin_agency_id, destination_agency_id, created_by, status, total_orders) VALUES (?, ?, ?, ?, ?, 'pending', ?)",
+      [manifestNumber, data.transporter_id, data.origin_agency_id, data.destination_agency_id, data.created_by ?? data.transporter_id, orderCount]
     );
     if (data.order_ids && data.order_ids.length > 0) {
       for (const oId of data.order_ids) {
         await (pool as any).execute("INSERT INTO manifest_orders (manifest_id, order_id) VALUES (?, ?)", [result.insertId, oId]);
         await this.updateOrderStatus(oId, "transit_prep");
       }
+    }
+    return { id: result.insertId, manifest_number: manifestNumber };
+  },
+
+  async getManifestById(manifestId: number): Promise<any | null> {
+    const [rows] = await pool.execute<RowDataPacket[]>("SELECT * FROM manifests WHERE id = ? LIMIT 1", [manifestId]);
+    if (rows.length === 0) return null;
+    const [orderRows] = await pool.execute<RowDataPacket[]>(
+      "SELECT o.* FROM orders o INNER JOIN manifest_orders mo ON mo.order_id = o.id WHERE mo.manifest_id = ?",
+      [manifestId]
+    );
+    return { ...rows[0], orders: orderRows };
+  },
+
+  // Départ du manifeste : le chauffeur/navette prend en charge le lot scellé.
+  // Fait passer le manifeste en 'in_transit' ET tous ses colis en 'inter_agency_transit'
+  // en une seule opération cohérente (auparavant, rien ne faisait jamais cette transition,
+  // ce qui bloquait les colis indéfiniment en 'transit_prep').
+  async departManifest(manifestId: number): Promise<boolean> {
+    const manifest = await this.getManifestById(manifestId);
+    if (!manifest) throw new Error("Manifeste introuvable");
+    if (manifest.status !== "pending") {
+      throw new Error(`Impossible de démarrer le transit : le manifeste est déjà '${manifest.status}'`);
+    }
+
+    await pool.execute(
+      "UPDATE manifests SET status = 'in_transit', departure_at = NOW(), updated_at = NOW() WHERE id = ?",
+      [manifestId]
+    );
+
+    for (const order of manifest.orders) {
+      await this.updateOrderStatus(order.id, "inter_agency_transit");
+    }
+    return true;
+  },
+
+  // Arrivée du manifeste au hub de destination : clôture le manifeste et fait
+  // passer chaque colis à 'agency_b_entry' avec l'agence B correctement renseignée.
+  async arriveManifest(manifestId: number): Promise<boolean> {
+    const manifest = await this.getManifestById(manifestId);
+    if (!manifest) throw new Error("Manifeste introuvable");
+    if (manifest.status !== "in_transit") {
+      throw new Error(`Impossible de clôturer : le manifeste n'est pas en transit (statut actuel : '${manifest.status}')`);
+    }
+
+    await pool.execute(
+      "UPDATE manifests SET status = 'completed', arrived_at = NOW(), updated_at = NOW() WHERE id = ?",
+      [manifestId]
+    );
+
+    for (const order of manifest.orders) {
+      await this.updateOrderStatus(order.id, "agency_b_entry", { agency_b_id: manifest.destination_agency_id });
     }
     return true;
   },
