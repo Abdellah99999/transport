@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { DatabaseHelpers } from "@service/database"
+import { requireRole } from "@/lib/auth/require-role"
 
 export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -19,6 +20,11 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
 }
 
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+  // SÉCURITÉ : cette route était accessible sans aucune vérification — n'importe
+  // qui pouvait marquer n'importe quelle commande comme livrée/payée/annulée.
+  const auth = requireRole(request, ["driver", "agency", "agency_agent", "transporter", "courier", "admin", "super_admin"])
+  if (auth instanceof NextResponse) return auth
+
   try {
     const orderId = Number.parseInt(params.id)
     const updateData = await request.json()

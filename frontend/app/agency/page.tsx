@@ -42,6 +42,20 @@ export default function AgencyDashboard() {
     const [paymentDialogOrder, setPaymentDialogOrder] = useState<any>(null)
     const [paymentMethod, setPaymentMethod] = useState<"cash" | "cheque">("cash")
     const [paymentAmount, setPaymentAmount] = useState("")
+    const [showNewOrderForm, setShowNewOrderForm] = useState(false)
+    const [newOrder, setNewOrder] = useState({
+        recipient_name: "",
+        recipient_phone: "",
+        pickup_address: "",
+        pickup_city: "",
+        delivery_address: "",
+        delivery_city: "",
+        package_description: "",
+        package_weight: "1",
+        delivery_fee: "35",
+        cod_amount: "",
+        order_payment_method: "cod" as "cod" | "prepaid",
+    })
 
     const { sendMessage } = useWebSocket("ws://localhost:3001")
 
@@ -145,6 +159,49 @@ export default function AgencyDashboard() {
                 if (ordersRes.ok) setOrders((await ordersRes.json()).orders || [])
             } else {
                 setShowNotification("Échec de la création du manifeste")
+            }
+        } catch (err) {
+            console.error(err)
+        }
+    }
+
+    const handleCreateOrder = async () => {
+        if (!newOrder.recipient_name || !newOrder.pickup_address || !newOrder.delivery_address || !newOrder.package_description) {
+            setShowNotification("Destinataire, adresses et description du colis sont requis")
+            return
+        }
+        try {
+            const res = await fetch("/api/orders", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    recipient_name: newOrder.recipient_name,
+                    recipient_phone: newOrder.recipient_phone || undefined,
+                    pickup_address: newOrder.pickup_address,
+                    pickup_city: newOrder.pickup_city || agency?.city,
+                    delivery_address: newOrder.delivery_address,
+                    delivery_city: newOrder.delivery_city,
+                    package_description: newOrder.package_description,
+                    package_weight: Number(newOrder.package_weight) || 1,
+                    delivery_fee: Number(newOrder.delivery_fee) || 35,
+                    cod_amount: Number(newOrder.cod_amount) || 0,
+                    payment_method: newOrder.order_payment_method,
+                    agency_a_id: agency?.id,
+                }),
+            })
+            const data = await res.json()
+            if (res.ok && data.success) {
+                setShowNotification(`BL créé : ${data.tracking_code}`)
+                setShowNewOrderForm(false)
+                setNewOrder({
+                    recipient_name: "", recipient_phone: "", pickup_address: "", pickup_city: "",
+                    delivery_address: "", delivery_city: "", package_description: "",
+                    package_weight: "1", delivery_fee: "35", cod_amount: "", order_payment_method: "cod",
+                })
+                const ordersRes = await fetch("/api/orders?status=all")
+                if (ordersRes.ok) setOrders((await ordersRes.json()).orders || [])
+            } else {
+                setShowNotification(data.error || "Échec de la création du BL")
             }
         } catch (err) {
             console.error(err)
@@ -413,6 +470,58 @@ export default function AgencyDashboard() {
                     </TabsList>
 
                     <TabsContent value="reception">
+                        <div className="grid md:grid-cols-2 gap-8 items-start">
+                            <Card>
+                                <CardHeader className="flex flex-row items-center justify-between">
+                                    <div>
+                                        <CardTitle>Saisir un bon de livraison</CardTitle>
+                                        <CardDescription>Créer une nouvelle commande (Étape 1)</CardDescription>
+                                    </div>
+                                    <Button
+                                        variant={showNewOrderForm ? "secondary" : "default"}
+                                        className={!showNewOrderForm ? "bg-tizla-blue" : ""}
+                                        onClick={() => setShowNewOrderForm(v => !v)}
+                                    >
+                                        {showNewOrderForm ? "Fermer" : "+ Nouveau BL"}
+                                    </Button>
+                                </CardHeader>
+                                {showNewOrderForm && (
+                                    <CardContent className="space-y-3">
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <Input placeholder="Nom du destinataire *" value={newOrder.recipient_name}
+                                                onChange={e => setNewOrder({ ...newOrder, recipient_name: e.target.value })} />
+                                            <Input placeholder="Téléphone destinataire" value={newOrder.recipient_phone}
+                                                onChange={e => setNewOrder({ ...newOrder, recipient_phone: e.target.value })} />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <Input placeholder="Adresse de ramassage *" value={newOrder.pickup_address}
+                                                onChange={e => setNewOrder({ ...newOrder, pickup_address: e.target.value })} />
+                                            <Input placeholder="Ville de ramassage" value={newOrder.pickup_city}
+                                                onChange={e => setNewOrder({ ...newOrder, pickup_city: e.target.value })} />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <Input placeholder="Adresse de livraison *" value={newOrder.delivery_address}
+                                                onChange={e => setNewOrder({ ...newOrder, delivery_address: e.target.value })} />
+                                            <Input placeholder="Ville de livraison *" value={newOrder.delivery_city}
+                                                onChange={e => setNewOrder({ ...newOrder, delivery_city: e.target.value })} />
+                                        </div>
+                                        <Input placeholder="Description du colis *" value={newOrder.package_description}
+                                            onChange={e => setNewOrder({ ...newOrder, package_description: e.target.value })} />
+                                        <div className="grid grid-cols-3 gap-3">
+                                            <Input type="number" placeholder="Poids (kg)" value={newOrder.package_weight}
+                                                onChange={e => setNewOrder({ ...newOrder, package_weight: e.target.value })} />
+                                            <Input type="number" placeholder="Frais livraison (DH)" value={newOrder.delivery_fee}
+                                                onChange={e => setNewOrder({ ...newOrder, delivery_fee: e.target.value })} />
+                                            <Input type="number" placeholder="Montant COD (DH)" value={newOrder.cod_amount}
+                                                onChange={e => setNewOrder({ ...newOrder, cod_amount: e.target.value })} />
+                                        </div>
+                                        <Button className="w-full bg-tizla-blue" onClick={handleCreateOrder}>
+                                            Créer le bon de livraison
+                                        </Button>
+                                    </CardContent>
+                                )}
+                            </Card>
+
                         <Card className="border-2 border-dashed border-slate-200 dark:border-slate-800">
                             <CardContent className="flex flex-col items-center py-12">
                                 <div className="bg-slate-100 dark:bg-slate-800 p-6 rounded-full mb-6">
@@ -453,6 +562,7 @@ export default function AgencyDashboard() {
                                 </div>
                             </CardContent>
                         </Card>
+                        </div>
                     </TabsContent>
 
                     <TabsContent value="stock">

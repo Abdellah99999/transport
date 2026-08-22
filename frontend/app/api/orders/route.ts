@@ -34,9 +34,15 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = getUserFromRequest(request)
-    
-    // RBAC validation si un utilisateur est connecté
-    if (user && !hasPermission(user, "orders", "create")) {
+
+    // SÉCURITÉ : auparavant, une requête non authentifiée passait ce contrôle sans
+    // aucune vérification (la condition `user && ...` s'évalue à false si user est
+    // null), et la commande était attribuée par défaut au client_id=1. N'importe qui
+    // pouvait ainsi créer des commandes au nom d'un autre client.
+    if (!user) {
+      return NextResponse.json({ error: "Authentification requise pour créer une commande" }, { status: 401 })
+    }
+    if (!hasPermission(user, "orders", "create")) {
       return NextResponse.json({ error: "Permission refusée pour créer une commande" }, { status: 403 })
     }
 
@@ -55,15 +61,26 @@ export async function POST(request: NextRequest) {
     }
 
     const data = validation.data
-    const clientId = data.client_id || user?.id || 1
+    // Un agent d'agence/admin peut saisir un BL pour le compte d'un client
+    // (data.client_id fourni explicitement) ; sinon la commande appartient à
+    // l'utilisateur connecté (cas d'un client/marchand qui commande lui-même).
+    const clientId = data.client_id || user.id
 
     const result = await DatabaseHelpers.createOrder({
       client_id: clientId,
+      agency_a_id: (rawData.agency_a_id as number) || (user as any).agency_id || undefined,
       pickup_address: data.pickup_address,
+      pickup_city: data.pickup_city,
       delivery_address: data.delivery_address,
+      delivery_city: data.delivery_city,
+      recipient_name: data.recipient_name,
+      recipient_phone: data.recipient_phone,
       package_description: data.package_description,
       package_weight: data.package_weight,
+      package_type: data.package_type,
       delivery_fee: data.delivery_fee,
+      cod_amount: data.cod_amount,
+      payment_method: data.payment_method,
       notes: data.notes,
     })
 

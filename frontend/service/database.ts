@@ -27,13 +27,22 @@ export interface Order {
   transporter_id?: number;
   pickup_address: string;
   delivery_address: string;
+  pickup_city?: string;
+  delivery_city?: string;
   pickup_latitude?: number;
   pickup_longitude?: number;
   delivery_latitude?: number;
   delivery_longitude?: number;
+  recipient_name?: string;
+  recipient_phone?: string;
   package_description: string;
   package_weight?: number;
+  package_type?: string;
   delivery_fee: number;
+  cod_amount?: number;
+  payment_method?: string;
+  payment_status?: string;
+  sector_id?: number;
   notes?: string;
   status: OrderStatus;
   agency_a_id?: number;
@@ -163,12 +172,40 @@ export const DatabaseHelpers = {
     return this.getOrderById(orderId);
   },
 
+  // SÉCURITÉ/INTÉGRITÉ : createOrder n'écrivait auparavant que 5 champs, alors que
+  // le formulaire de saisie (et le schéma Zod OrderCreateSchema) collectait aussi
+  // recipient_name, recipient_phone, cod_amount, pickup_city, delivery_city,
+  // payment_method, package_type — validés puis silencieusement jetés. Chaque
+  // commande créée perdait donc le nom du destinataire ET le montant COD à
+  // encaisser, pourtant central au modèle métier (paiement à la livraison).
   async createOrder(orderData: Partial<Order>): Promise<Order> {
     const tracking_code = `TIZ-${Math.floor(100000 + Math.random() * 900000)}`;
     const [result] = await (pool as any).execute(
-      `INSERT INTO orders (client_id, tracking_code, pickup_address, delivery_address, package_description, delivery_fee, status, created_at, updated_at) 
-        VALUES (?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())`,
-      [orderData.client_id, tracking_code, orderData.pickup_address, orderData.delivery_address, orderData.package_description, orderData.delivery_fee || 35]
+      `INSERT INTO orders (
+        client_id, tracking_code, agency_a_id,
+        pickup_address, pickup_city, delivery_address, delivery_city,
+        recipient_name, recipient_phone,
+        package_description, package_weight, package_type,
+        delivery_fee, cod_amount, payment_method,
+        status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NOW(), NOW())`,
+      [
+        orderData.client_id,
+        tracking_code,
+        orderData.agency_a_id ?? null,
+        orderData.pickup_address,
+        orderData.pickup_city ?? null,
+        orderData.delivery_address,
+        orderData.delivery_city ?? null,
+        orderData.recipient_name ?? null,
+        orderData.recipient_phone ?? null,
+        orderData.package_description,
+        orderData.package_weight || 1,
+        orderData.package_type || "standard",
+        orderData.delivery_fee || 35,
+        orderData.cod_amount || 0,
+        orderData.payment_method || "cod",
+      ]
     );
     return this.getOrderById(result.insertId) as Promise<Order>;
   },

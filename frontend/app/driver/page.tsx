@@ -491,7 +491,13 @@ export default function DriverDashboard() {
                   <CardHeader>
                     <div className="flex items-center justify-between">
                       <CardTitle className="text-lg">Colis #{order.id}</CardTitle>
-                      <Badge className="bg-orange-100 text-orange-800">En Transit</Badge>
+                      <Badge className="bg-orange-100 text-orange-800">
+                        {order.status === "assigned" && "À récupérer"}
+                        {order.status === "picked_up" && "Récupéré"}
+                        {order.status === "delivery_assigned" && "Prêt pour livraison"}
+                        {order.status === "delivering" && "En livraison"}
+                        {!["assigned", "picked_up", "delivery_assigned", "delivering"].includes(order.status) && "En Transit"}
+                      </Badge>
                     </div>
                     <CardDescription>Client: {order.client_name}</CardDescription>
                   </CardHeader>
@@ -526,7 +532,7 @@ export default function DriverDashboard() {
                     </div>
 
                     <div className="flex gap-2">
-                      {order.status !== "picked_up" && (
+                      {order.status === "assigned" && (
                         <Button
                           className="flex-1 bg-purple-600 hover:bg-purple-700"
                           onClick={() => handlePickUpOrder(order.id)}
@@ -534,12 +540,14 @@ export default function DriverDashboard() {
                           Marquer comme Récupéré
                         </Button>
                       )}
-                      <Button
-                        className="flex-1 bg-tizla-blue hover:bg-tizla-blue/90"
-                        onClick={() => handleCompleteOrder(order.id)}
-                      >
-                        Marquer comme Livré
-                      </Button>
+                      {["picked_up", "delivery_assigned", "delivering"].includes(order.status) && (
+                        <Button
+                          className="flex-1 bg-tizla-blue hover:bg-tizla-blue/90"
+                          onClick={() => handleCompleteOrder(order.id)}
+                        >
+                          Marquer comme Livré
+                        </Button>
+                      )}
                       <Button
                         variant="outline"
                         size="sm"
