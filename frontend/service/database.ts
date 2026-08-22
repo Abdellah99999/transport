@@ -232,6 +232,107 @@ export const DatabaseHelpers = {
     return rows as Manifest[];
   },
 
+  // --- SECTEURS DE LIVRAISON (ZONES) ---
+
+  async createSector(agencyId: number, name: string): Promise<number> {
+    const [result] = await (pool as any).execute(
+      "INSERT INTO delivery_sectors (agency_id, name) VALUES (?, ?)",
+      [agencyId, name]
+    );
+    return result.insertId;
+  },
+
+  async getSectorsByAgency(agencyId: number): Promise<any[]> {
+    const [sectors] = await pool.execute<RowDataPacket[]>(
+      "SELECT * FROM delivery_sectors WHERE agency_id = ? ORDER BY name",
+      [agencyId]
+    );
+    for (const sector of sectors) {
+      const [drivers] = await pool.execute<RowDataPacket[]>(
+        `SELECT u.id, u.first_name, u.last_name FROM users u
+         INNER JOIN driver_sectors ds ON ds.driver_id = u.id
+         WHERE ds.sector_id = ?`,
+        [sector.id]
+      );
+      (sector as any).drivers = drivers;
+    }
+    return sectors;
+  },
+
+  async assignDriverToSector(driverId: number, sectorId: number): Promise<boolean> {
+    await (pool as any).execute(
+      "INSERT IGNORE INTO driver_sectors (driver_id, sector_id) VALUES (?, ?)",
+      [driverId, sectorId]
+    );
+    return true;
+  },
+
+  async removeDriverFromSector(driverId: number, sectorId: number): Promise<boolean> {
+    await pool.execute("DELETE FROM driver_sectors WHERE driver_id = ? AND sector_id = ?", [driverId, sectorId]);
+    return true;
+  },
+
+  // Affecte un colis reçu (agency_b_entry) à un livreur pour son secteur, et fait
+  // passer la commande à 'delivery_assigned' (Étape 8 du cycle de vie du colis).
+  // Distinct de assignOrderToDriver (plus bas), qui gère l'assignation du RAMASSAGE
+  // chez le marchand (statut 'assigned', Étape 2) — même verbe, étape différente.
+  async assignDeliveryToDriver(orderId: number, driverId: number, sectorId?: number): Promise<boolean> {
+    const fields = ["driver_id = ?", "status = 'delivery_assigned'"];
+    const values: any[] = [driverId];
+    if (sectorId) {
+      fields.push("sector_id = ?");
+      values.push(sectorId);
+    }
+    values.push(orderId);
+    await pool.execute(`UPDATE orders SET ${fields.join(", ")}, updated_at = NOW() WHERE id = ?`, values);
+    await this.createOrderEvent({
+      order_id: orderId,
+      actor_id: driverId,
+      event_type: "delivery_assigned" as any,
+      description: "Colis assigné au livreur pour distribution",
+    });
+    return true;
+  },
+
+  // --- PAIEMENTS (espèces / chèque) ---
+
+  // Enregistre le règlement d'un BL par l'agent d'agence (ou toute personne
+  // supérieure : admin/super_admin) et marque la commande comme payée.
+  // Utilise payment_status (dédié au suivi financier) plutôt que status
+  // (workflow de livraison) pour ne pas écraser l'étape logistique du colis.
+  async recordPayment(data: {
+    order_id: number
+    collected_by: number
+    amount: number
+    payment_method: "cash" | "cheque" | "bank_transfer" | "ccp" | "online"
+    notes?: string
+  }): Promise<number> {
+    const [result] = await (pool as any).execute(
+      `INSERT INTO payments (order_id, collected_by, validated_by, payment_type, payment_method, amount, status, notes, validated_at)
+       VALUES (?, ?, ?, 'cod', ?, ?, 'validated', ?, NOW())`,
+      [data.order_id, data.collected_by, data.collected_by, data.payment_method, data.amount, data.notes ?? null]
+    );
+
+    await pool.execute("UPDATE orders SET payment_status = 'paid', updated_at = NOW() WHERE id = ?", [data.order_id]);
+
+    await this.createOrderEvent({
+      order_id: data.order_id,
+      actor_id: data.collected_by,
+      event_type: "note_added" as any,
+      description: `Paiement enregistré : ${data.amount} DH (${data.payment_method === "cash" ? "espèces" : "chèque"})`,
+    });
+
+    return result.insertId;
+  },
+
+  async getPaymentsByOrder(orderId: number): Promise<any[]> {
+    const [rows] = await pool.execute<RowDataPacket[]>(
+      "SELECT * FROM payments WHERE order_id = ? ORDER BY collected_at DESC",
+      [orderId]
+    );
+    return rows;
+  },
+
   // Trace un événement dans l'historique immuable du colis (order_events).
   // Utilisé par les routes d'échec de livraison / retour, qui appelaient déjà
   // cette méthode alors qu'elle n'existait pas encore (échouait silencieusement,

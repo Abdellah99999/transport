@@ -16,6 +16,10 @@ const PROTECTED_ROUTES: { prefix: string; roles: string[] }[] = [
   { prefix: "/client", roles: ["client", "normal_client", "account_client", "merchant", "admin", "super_admin"] },
   // API sensibles : accès admin uniquement
   { prefix: "/api/admin", roles: ["admin", "super_admin"] },
+  // Note : /api/agency/sectors, /api/orders/*/payment et /api/orders/*/assign-driver
+  // sont protégés directement dans leurs route handlers (via requireRole), pas ici :
+  // /api/orders/* contient aussi des routes publiques (suivi client par code) que le
+  // matcher global ne doit pas bloquer.
 ]
 
 function matchRoute(pathname: string) {

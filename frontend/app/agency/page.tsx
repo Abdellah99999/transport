@@ -18,6 +18,9 @@ import {
     MapPin,
     ClipboardList,
     Building2,
+    Users2,
+    Wallet,
+    Banknote,
 } from "lucide-react"
 import { useWebSocket } from "@service/websocket"
 
@@ -33,6 +36,12 @@ export default function AgencyDashboard() {
     const [showNotification, setShowNotification] = useState("")
     const [selectedDestination, setSelectedDestination] = useState("")
     const [selectedTransporter, setSelectedTransporter] = useState("")
+    const [sectors, setSectors] = useState<any[]>([])
+    const [agencyDrivers, setAgencyDrivers] = useState<any[]>([])
+    const [newSectorName, setNewSectorName] = useState("")
+    const [paymentDialogOrder, setPaymentDialogOrder] = useState<any>(null)
+    const [paymentMethod, setPaymentMethod] = useState<"cash" | "cheque">("cash")
+    const [paymentAmount, setPaymentAmount] = useState("")
 
     const { sendMessage } = useWebSocket("ws://localhost:3001")
 
@@ -47,6 +56,15 @@ export default function AgencyDashboard() {
         const byId = new Map<number, any>()
         ;[...outgoing, ...incoming].forEach((m) => byId.set(m.id, m))
         setManifests(Array.from(byId.values()))
+    }
+
+    const loadSectorsAndDrivers = async (agencyId: number) => {
+        const [sectorsRes, driversRes] = await Promise.all([
+            fetch(`/api/agency/sectors?agency_id=${agencyId}`),
+            fetch(`/api/agency/drivers?agency_id=${agencyId}`),
+        ])
+        if (sectorsRes.ok) setSectors((await sectorsRes.json()).sectors || [])
+        if (driversRes.ok) setAgencyDrivers((await driversRes.json()).drivers || [])
     }
 
     useEffect(() => {
@@ -69,7 +87,10 @@ export default function AgencyDashboard() {
                     setAllAgencies(agencies)
                     const myAgency = agencies.find((a: any) => a.id === parsed.agency_id)
                     setAgency(myAgency)
-                    if (myAgency) await loadManifests(myAgency.id)
+                    if (myAgency) {
+                        await loadManifests(myAgency.id)
+                        await loadSectorsAndDrivers(myAgency.id)
+                    }
                 }
 
                 // Fetch all orders
@@ -124,6 +145,88 @@ export default function AgencyDashboard() {
                 if (ordersRes.ok) setOrders((await ordersRes.json()).orders || [])
             } else {
                 setShowNotification("Échec de la création du manifeste")
+            }
+        } catch (err) {
+            console.error(err)
+        }
+    }
+
+    const handleCreateSector = async () => {
+        if (!newSectorName.trim()) return
+        try {
+            const res = await fetch("/api/agency/sectors", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ agency_id: agency.id, name: newSectorName.trim() }),
+            })
+            if (res.ok) {
+                setNewSectorName("")
+                await loadSectorsAndDrivers(agency.id)
+            } else {
+                setShowNotification("Échec de la création du secteur")
+            }
+        } catch (err) {
+            console.error(err)
+        }
+    }
+
+    const handleToggleDriverSector = async (driverId: number, sectorId: number, isAssigned: boolean) => {
+        try {
+            if (isAssigned) {
+                await fetch(`/api/agency/sectors/${sectorId}/drivers?driver_id=${driverId}`, { method: "DELETE" })
+            } else {
+                await fetch(`/api/agency/sectors/${sectorId}/drivers`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ driver_id: driverId }),
+                })
+            }
+            await loadSectorsAndDrivers(agency.id)
+        } catch (err) {
+            console.error(err)
+        }
+    }
+
+    const handleAssignOrderToDriver = async (orderId: number, driverId: number, sectorId?: number) => {
+        try {
+            const res = await fetch(`/api/orders/${orderId}/assign-driver`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ driver_id: driverId, sector_id: sectorId }),
+            })
+            if (res.ok) {
+                setShowNotification("Colis assigné au livreur")
+                const ordersRes = await fetch("/api/orders?status=all")
+                if (ordersRes.ok) setOrders((await ordersRes.json()).orders || [])
+            } else {
+                setShowNotification("Échec de l'assignation")
+            }
+        } catch (err) {
+            console.error(err)
+        }
+    }
+
+    const handleRecordPayment = async () => {
+        if (!paymentDialogOrder || !paymentAmount) return
+        try {
+            const res = await fetch(`/api/orders/${paymentDialogOrder.id}/payment`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    amount: Number(paymentAmount),
+                    payment_method: paymentMethod,
+                    notes: `Encaissé par agence ${agency?.name ?? ""}`,
+                }),
+            })
+            if (res.ok) {
+                setShowNotification(`Paiement enregistré (${paymentMethod === "cash" ? "espèces" : "chèque"})`)
+                setPaymentDialogOrder(null)
+                setPaymentAmount("")
+                const ordersRes = await fetch("/api/orders?status=all")
+                if (ordersRes.ok) setOrders((await ordersRes.json()).orders || [])
+            } else {
+                const data = await res.json()
+                setShowNotification(data.error || "Échec de l'enregistrement du paiement")
             }
         } catch (err) {
             console.error(err)
@@ -300,6 +403,12 @@ export default function AgencyDashboard() {
                         </TabsTrigger>
                         <TabsTrigger value="transfer" className="data-[state=active]:bg-tizla-blue data-[state=active]:text-white gap-2">
                             <ArrowRightLeft className="w-4 h-4" /> Transferts & Dispatch
+                        </TabsTrigger>
+                        <TabsTrigger value="dispatch-drivers" className="data-[state=active]:bg-tizla-blue data-[state=active]:text-white gap-2">
+                            <Users2 className="w-4 h-4" /> Secteurs & Livreurs
+                        </TabsTrigger>
+                        <TabsTrigger value="payments" className="data-[state=active]:bg-tizla-blue data-[state=active]:text-white gap-2">
+                            <Wallet className="w-4 h-4" /> Paiements BL
                         </TabsTrigger>
                     </TabsList>
 
@@ -488,6 +597,153 @@ export default function AgencyDashboard() {
                                 </CardContent>
                             </Card>
                         </div>
+                    </TabsContent>
+
+                    <TabsContent value="dispatch-drivers">
+                        <div className="grid md:grid-cols-2 gap-8">
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle>Secteurs de livraison</CardTitle>
+                                    <CardDescription>Zones nommées, chaque livreur peut couvrir plusieurs secteurs</CardDescription>
+                                </CardHeader>
+                                <CardContent className="space-y-4">
+                                    <div className="flex gap-2">
+                                        <Input
+                                            placeholder="Nom du secteur (ex: Centre-ville)"
+                                            value={newSectorName}
+                                            onChange={e => setNewSectorName(e.target.value)}
+                                        />
+                                        <Button className="bg-tizla-blue shrink-0" onClick={handleCreateSector}>
+                                            Créer
+                                        </Button>
+                                    </div>
+
+                                    <div className="space-y-3">
+                                        {sectors.map(sector => (
+                                            <div key={sector.id} className="p-3 border rounded-lg">
+                                                <p className="font-bold text-sm mb-2">{sector.name}</p>
+                                                <div className="flex flex-wrap gap-2">
+                                                    {agencyDrivers.map(driver => {
+                                                        const isAssigned = sector.drivers?.some((d: any) => d.id === driver.id)
+                                                        return (
+                                                            <Badge
+                                                                key={driver.id}
+                                                                variant={isAssigned ? "default" : "outline"}
+                                                                className={`cursor-pointer ${isAssigned ? "bg-tizla-blue" : ""}`}
+                                                                onClick={() => handleToggleDriverSector(driver.id, sector.id, isAssigned)}
+                                                            >
+                                                                {driver.first_name} {driver.last_name}
+                                                            </Badge>
+                                                        )
+                                                    })}
+                                                    {agencyDrivers.length === 0 && (
+                                                        <p className="text-xs text-slate-400 dark:text-slate-500">Aucun livreur rattaché à cette agence</p>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        ))}
+                                        {sectors.length === 0 && (
+                                            <p className="text-center py-8 text-slate-400 dark:text-slate-500">Aucun secteur créé</p>
+                                        )}
+                                    </div>
+                                </CardContent>
+                            </Card>
+
+                            <Card>
+                                <CardHeader>
+                                    <CardTitle>Colis à distribuer</CardTitle>
+                                    <CardDescription>Reçus à l'agence, en attente d'assignation à un livreur (Étape 8)</CardDescription>
+                                </CardHeader>
+                                <CardContent>
+                                    <div className="space-y-3">
+                                        {orders.filter(o => o.status === "agency_b_entry").map(o => (
+                                            <div key={o.id} className="p-3 border rounded-lg space-y-2">
+                                                <div className="flex items-center justify-between">
+                                                    <p className="font-bold text-sm">{o.tracking_code}</p>
+                                                    <p className="text-xs text-slate-500 dark:text-slate-400">{o.delivery_address}</p>
+                                                </div>
+                                                <div className="flex gap-2 flex-wrap">
+                                                    {agencyDrivers.map(driver => (
+                                                        <Button
+                                                            key={driver.id}
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={() => handleAssignOrderToDriver(o.id, driver.id)}
+                                                        >
+                                                            {driver.first_name}
+                                                        </Button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                        {orders.filter(o => o.status === "agency_b_entry").length === 0 && (
+                                            <p className="text-center py-8 text-slate-400 dark:text-slate-500">Aucun colis en attente de distribution</p>
+                                        )}
+                                    </div>
+                                </CardContent>
+                            </Card>
+                        </div>
+                    </TabsContent>
+
+                    <TabsContent value="payments">
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>Paiements des bons de livraison</CardTitle>
+                                <CardDescription>Encaissement espèces ou chèque, par l'agence ou toute personne supérieure</CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <div className="space-y-3">
+                                    {orders.filter(o => o.payment_status !== "paid" && o.cod_amount > 0).map(o => (
+                                        <div key={o.id} className="p-3 border rounded-lg flex items-center justify-between flex-wrap gap-2">
+                                            <div>
+                                                <p className="font-bold text-sm">{o.tracking_code}</p>
+                                                <p className="text-xs text-slate-500 dark:text-slate-400">{o.recipient_name} · {o.cod_amount} DH</p>
+                                            </div>
+                                            {paymentDialogOrder?.id === o.id ? (
+                                                <div className="flex items-center gap-2">
+                                                    <select
+                                                        className="h-9 border rounded-md px-2 text-sm bg-white dark:bg-slate-950"
+                                                        value={paymentMethod}
+                                                        onChange={e => setPaymentMethod(e.target.value as "cash" | "cheque")}
+                                                    >
+                                                        <option value="cash">Espèces</option>
+                                                        <option value="cheque">Chèque</option>
+                                                    </select>
+                                                    <Input
+                                                        type="number"
+                                                        className="w-28 h-9"
+                                                        placeholder="Montant"
+                                                        value={paymentAmount}
+                                                        onChange={e => setPaymentAmount(e.target.value)}
+                                                    />
+                                                    <Button size="sm" className="bg-green-600 hover:bg-green-700" onClick={handleRecordPayment}>
+                                                        Valider
+                                                    </Button>
+                                                    <Button size="sm" variant="ghost" onClick={() => setPaymentDialogOrder(null)}>
+                                                        Annuler
+                                                    </Button>
+                                                </div>
+                                            ) : (
+                                                <Button
+                                                    size="sm"
+                                                    className="bg-tizla-blue gap-2"
+                                                    onClick={() => {
+                                                        setPaymentDialogOrder(o)
+                                                        setPaymentAmount(String(o.cod_amount))
+                                                        setPaymentMethod("cash")
+                                                    }}
+                                                >
+                                                    <Banknote className="w-4 h-4" /> Enregistrer paiement
+                                                </Button>
+                                            )}
+                                        </div>
+                                    ))}
+                                    {orders.filter(o => o.payment_status !== "paid" && o.cod_amount > 0).length === 0 && (
+                                        <p className="text-center py-8 text-slate-400 dark:text-slate-500">Aucun paiement en attente</p>
+                                    )}
+                                </div>
+                            </CardContent>
+                        </Card>
                     </TabsContent>
                 </Tabs>
             </main>
